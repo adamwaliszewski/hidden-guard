@@ -21,8 +21,10 @@ After every piece of work, the agent adds an entry before giving its final answe
 - First commit with the whole project, including `versions/0.1`. Earlier history does not exist.
 - Every push to `main` that touches the game publishes a test build on GitHub Pages.
 - Added `.gitattributes`, so `uruchom.bat` keeps the line endings Windows needs.
+- Copied the project into a new folder, `hidden-guard`, because the old one was in use by open programs. Work continues in the new one.
 
 **Open**
+- The old folder `homeworld cell` can be deleted once nothing uses it.
 - The repository has no licence for our own code, so others may look at it but not reuse it.
 
 ## 2026-12-29: Clean start as Hidden Guard
