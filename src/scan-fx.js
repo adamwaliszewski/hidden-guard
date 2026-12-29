@@ -16,42 +16,33 @@ export const noise = { value: noiseTexture() };
 
 /**
  * The laser projector stands above and to the left of the viewer. Because it looks from the side, its straight grid
- * bends over the virus. X and Y are its axes; the wide grid travels against Y.
+ * bends over the virus. X and Y are its axes.
  */
 const TRAVEL = new THREE.Vector3(0.3, -0.36, -1).normalize();
 export const PROJECTOR = { x: new THREE.Vector3().crossVectors(TRAVEL, new THREE.Vector3(0, 1, 0)).normalize(), y: new THREE.Vector3() };
 PROJECTOR.y.crossVectors(PROJECTOR.x, TRAVEL).normalize();
 
-/**
- * `laserGrid(q, h)`: the wide grid; q = position on the projector axes, h = height above the middle of the grid.
- * `laserSpot(d)`: the small square grid under the pointer; d = distance from its middle on the projector axes.
- */
+/** `laserSpot(d)`: the square grid under the pointer; d = distance from its middle on the projector axes. */
 export const GRID = /* glsl */`
-  float laserGrid(vec2 q, float h){
-    vec2 cell=vec2(q.x,h)/.092, d=abs(fract(cell-.5)-.5)/max(fwidth(cell),vec2(1e-4));
-    float thin=max(smoothstep(1.7,.4,d.x),smoothstep(1.7,.4,d.y));
-    return (thin+.05)*smoothstep(.46,.40,abs(h));
-  }
   float laserSpot(vec2 d){
-    vec2 cell=d/.046+.5, w=max(fwidth(cell),vec2(1e-4)), e=abs(fract(cell-.5)-.5)/w; float far=max(abs(d.x),abs(d.y));
+    vec2 cell=d/.0515+.5, w=max(fwidth(cell),vec2(1e-4)), e=abs(fract(cell-.5)-.5)/w; float far=max(abs(d.x),abs(d.y));
     float thin=max(smoothstep(1.5,.35,e.x),smoothstep(1.5,.35,e.y));
-    return (thin+.07)*smoothstep(.186,.18,far)+exp(-9.*dot(d,d)*4.)*.05;
+    return (thin+.07)*smoothstep(.262,.256,far)+exp(-18.*dot(d,d))*.05;
   }`;
 
 /** The support film behind the sample and dust in front of it. */
 export class ScanEffects {
   constructor(scene) {
     // `spot`: middle of the small grid on the projector axes, in world space.
-    this.time = { value: 0 }; this.power = { value: 0 }; this.sweep = { value: 9 }; this.beam = { value: 0 }; this.spot = { value: new THREE.Vector2() }; this.pixel = { value: 1 };
+    this.time = { value: 0 }; this.beam = { value: 0 }; this.spot = { value: new THREE.Vector2() }; this.pixel = { value: 1 };
     this.film = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.ShaderMaterial({
-      uniforms: { uNoise: noise, uPower: this.power, uSweep: this.sweep, uBeam: this.beam, uSpot: this.spot, uPX: { value: PROJECTOR.x }, uPY: { value: PROJECTOR.y } },
+      uniforms: { uNoise: noise, uBeam: this.beam, uSpot: this.spot, uPX: { value: PROJECTOR.x }, uPY: { value: PROJECTOR.y } },
       vertexShader: 'varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
-      fragmentShader: /* glsl */`precision highp sampler3D; varying vec3 vW; uniform sampler3D uNoise; uniform float uPower,uSweep,uBeam; uniform vec2 uSpot; uniform vec3 uPX,uPY; ${GRID}
+      fragmentShader: /* glsl */`precision highp sampler3D; varying vec3 vW; uniform sampler3D uNoise; uniform float uBeam; uniform vec2 uSpot; uniform vec3 uPX,uPY; ${GRID}
         void main(){
           float n=texture(uNoise,vec3(vW.xy*.035,.3)).r*.5+texture(uNoise,vec3(vW.xy*.11,.6)).r*.3+texture(uNoise,vec3(vW.xy*.6,.1)).r*.2;
           float r=length(vW.xy*vec2(.8,1.));
           vec3 c=vec3(.058,.057,.055)*(.45+1.1*n)*mix(.42,1.,smoothstep(.5,2.6,r));
-          c+=vec3(.75,.02,.015)*laserGrid(vec2(dot(vW,uPX),0.),dot(vW,uPY)-uSweep)*uPower*smoothstep(3.4,1.2,r);
           c+=vec3(.75,.02,.015)*laserSpot(vec2(dot(vW,uPX),dot(vW,uPY))-uSpot)*uBeam;
           gl_FragColor=vec4(c,1.);
         }`,
@@ -70,7 +61,7 @@ export class ScanEffects {
     scene.add(this.film, this.motes);
   }
 
-  update(dt, power, sweep) { this.time.value += dt; this.power.value = power; this.sweep.value = sweep; }
+  update(dt) { this.time.value += dt; }
 }
 
 /** The picture tube of the microscope: a slight glow, then film grain, faint scan lines and darker corners. */
@@ -91,7 +82,7 @@ export function createScope(renderer, scene, camera) {
         c+=uFlash*.10*(.3+l);
         vec2 px=floor(gl_FragCoord.xy/uRatio); float beat=floor(uT*10.);
         float grain=hash(px+beat*17.)+hash(px*.5+beat*7.)-1., row=hash(vec2(px.y,beat))-.5;
-        c+=(grain*.055+row*.016)*(.55+.9*sqrt(l));
+        c+=(grain*.0385+row*.0112)*(.55+.9*sqrt(l));
         c*=.975+.025*step(1.,mod(px.y,3.));
         vec2 q=vUv-.5; c*=1.-dot(q,q)*.95;
         gl_FragColor=vec4(c,1.);
@@ -135,7 +126,6 @@ export class ScanSound {
     o.connect(g).connect(this.out); o.start(t); o.stop(t + length + 0.05);
   }
 
-  sweep(length) { this.tone(420, 150, length, 0.09, 'triangle'); this.tone(423, 152, length, 0.03, 'sawtooth'); }
   tick(k) { this.tone(900 + 900 * k + Math.random() * 200, 700 + 700 * k, 0.09, 0.025); }
   snap() { this.tone(180, 45, 0.5, 0.3); this.tone(660, 655, 0.8, 0.05); }
   done() { [330, 495, 660, 990].forEach((hz, i) => this.tone(hz, hz, 1.8, 0.07, 'sine', 0.25 + i * 0.12)); }

@@ -23,17 +23,19 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;-webkit-user-sele
 #how{color:var(--dim);font-size:15px}
 #begin{min-height:56px;padding:0 32px;border:0;background:var(--bone);color:#0b0b0d;font-family:inherit;font-size:18px;font-weight:600;cursor:pointer}
 #begin:hover:not(:disabled){background:#fff}#begin:disabled{opacity:.4;cursor:default}
-#scale{position:fixed;left:24px;bottom:66px;border:solid var(--bone);border-width:0 1px 2px;height:8px;opacity:.75}
+#scale{position:fixed;left:24px;bottom:66px;border:solid var(--bone);border-width:0 1px 2px;height:8px;opacity:.75;transition:opacity 1s}
 #scale span{position:absolute;bottom:10px;left:0;right:0;text-align:center;font-size:14px;white-space:nowrap}
 body.brief #scale{visibility:hidden}
 @media(max-width:760px){#scale{display:none}}
+/* Keeps the texts and the credit readable while the camera is close to the fragments. */
+#shade{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 4s 3s;background:linear-gradient(rgba(10,10,10,.88),rgba(10,10,10,.6) 90px,transparent 200px),linear-gradient(0deg,rgba(10,10,10,.95),rgba(10,10,10,.82) 60px,transparent 190px)}
+body.close #shade{opacity:1}body.close footer{color:var(--bone)}
 #tools{z-index:2}
 body:not(.brief) #brief{opacity:0;visibility:hidden}
 body.brief #panel,body.brief #heading{visibility:hidden}
 #panel{position:fixed;left:50%;bottom:62px;transform:translateX(-50%);pointer-events:none;width:min(360px,calc(100vw - 48px));display:grid;gap:12px;text-align:center}
 #meter{position:relative;height:6px;background:rgba(233,228,218,.16)}
 #meter i{display:block;height:100%;background:var(--laser);transform-origin:0 0;transform:scaleX(0);transition:transform .3s}
-#meter b{position:absolute;top:-5px;width:2px;height:16px;background:var(--spike)}
 #coverage{color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}
 #hint{min-height:56px;display:grid;place-items:center;color:var(--bone);font-size:17px}
 [hidden]{display:none!important}
@@ -48,6 +50,7 @@ footer a{color:inherit}
 </head>
 <body class="brief">
 <canvas id="view"></canvas>
+<div id="shade"></div>
 <main id="brief">
   <p id="mission"></p>
   <h1 id="title"></h1>
@@ -61,7 +64,7 @@ footer a{color:inherit}
 </div>
 <div id="scale"><span>~100 nm</span></div>
 <div id="panel">
-  <div id="meter"><i></i><b></b></div>
+  <div id="meter"><i></i></div>
   <p id="coverage"></p>
   <p id="hint"></p>
   <button id="next" hidden></button>

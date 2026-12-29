@@ -9,9 +9,9 @@ import { createScope, GRID, noise, PROJECTOR, ScanEffects, ScanSound } from './s
 import { buildVirus, LIFT, surfaceMap } from './virus.js';
 import spikesUrl from '../assets/models/influenza-spikes.glb?url';
 
-const GOAL = 0.85, SWEEP_TIME = 2.6; // at the goal a wide grid runs over the whole virus and completes it
-const TOP = 1.6; // the wide grid travels from this height down to minus this height
-const BRUSH = 0.18, DOSE = 8; // half the side of the small grid; how much of a place is resolved per second under it
+const GOAL = 0.95; // share of the surface to paint; shown to the player as 100%, because the last specks are hard to find
+const BRUSH = 0.255, DOSE = 8; // half the side of the laser grid; how much of a place is resolved per second under it
+const ZOOM_DELAY = 2.5, ZOOM_TIME = 16, ZOOM = 0.46; // slow camera move towards the fragments: seconds, and the distance left at its end
 const MAP_W = 128, MAP_H = 96; // what has been painted, laid out by `spot` (virus.js)
 const HA_TINT = '#b7a19d', NA_TINT = '#9299a8', ENVELOPE_TINT = '#8f8a82'; // washed out, like a faintly coloured micrograph
 const NM_PER_UNIT = 129; // so that the rod is about 134 nm thick with its spikes
@@ -24,7 +24,6 @@ const TEXT = {
     howMouse: 'Lewy przycisk myszy: laser. Prawy: obrót.', howTouch: 'Jeden palec: laser. Dwa palce: obrót.', begin: 'Rozpocznij misję',
     start: 'Prowadź laser po powierzchni wirusa.',
     more: 'Obróć próbkę i zeskanuj pozostałe strony.',
-    finale: 'Wzorzec prawie pełny. Skaner uzupełnia resztę.',
     done: 'Wzorzec gotowy. Skaner rozpozna grypę po tych kolcach.',
     vaccine: 'Szczepionka zawiera głównie takie fragmenty, nie działającego wirusa.',
     retry: 'Od nowa', next: 'Pokaż, co jest w szczepionce', loading: 'Wczytywanie…', error: 'Nie udało się wczytać modelu.',
@@ -37,7 +36,6 @@ const TEXT = {
     howMouse: 'Left mouse button: laser. Right button: turn.', howTouch: 'One finger: laser. Two fingers: turn.', begin: 'Start mission',
     start: 'Guide the laser over the surface of the virus.',
     more: 'Turn the sample and scan the other sides.',
-    finale: 'Pattern almost full. The scanner completes the rest.',
     done: 'Pattern ready. The scanner will know flu by these spikes.',
     vaccine: 'The vaccine holds mostly fragments like these, not a working virus.',
     retry: 'Start again', next: 'Show what the vaccine holds', loading: 'Loading…', error: 'The model could not be loaded.',
@@ -64,15 +62,14 @@ const places = surfaceMap(MAP_W, MAP_H, LIFT);
 
 const uniforms = {
   uPaint: { value: painted }, uUp: { value: new THREE.Vector3() }, uRight: { value: new THREE.Vector3() }, uView: { value: new THREE.Vector3() }, // axes in the sample's own space
-  uSpot: { value: new THREE.Vector3(9, 9, 9) }, uBeam: { value: 0 }, // the small grid: where it touches the sample, and its strength
-  uSweep: { value: 9 }, uSwept: { value: 0 }, uPower: effects.power, // the wide grid: everything above it is resolved while uSwept is 1
+  uSpot: { value: new THREE.Vector3(9, 9, 9) }, uBeam: { value: 0 }, // the laser grid: where it touches the sample, and its strength
   uSplit: { value: 0 }, uFill: { value: 0 }, uLife: { value: 0 }, uT: effects.time, uNoise: noise,
 };
 
 const COMMON = /* glsl */`
   precision highp sampler3D;
   varying vec3 vP,vN,vNv,vV; varying float vAlong,vSeen,vFresh;
-  uniform vec3 uUp,uRight,uView,uSpot; uniform float uSweep,uSwept,uBeam,uPower,uSplit,uFill,uSpike,uT,uLife;`;
+  uniform vec3 uUp,uRight,uView,uSpot; uniform float uBeam,uSplit,uFill,uSpike,uT,uLife;`;
 
 const VERTEX = /* glsl */`${COMMON}
   attribute vec3 centre,outward; attribute vec2 spot; attribute float along; uniform sampler2D uPaint;
@@ -84,7 +81,6 @@ const VERTEX = /* glsl */`${COMMON}
     p+=outward*.007*uLife*sin(uT*1.1+dot(root,vec3(4.,3.,1.)));
     p+=uSpike*along*along*(.006+.012*uLife)*sin(uT*1.7+centre.yzx*6.+vec3(0.,2.,4.));
     // Spikes twitch as the laser passes them.
-    float h=dot(root,uUp)-uSweep; vFresh=max(vFresh,uSwept*smoothstep(0.,.05,h)*exp(-7.*max(h,0.)));
     p+=uSpike*(p-centre+outward*.06)*vFresh*(.24+.10*sin(uT*31.+centre.x*40.));
     p+=uSpike*uSplit*(centre*.15+outward*.12+.16*sin(centre.yzx*37.)+.025*sin(uT*.5+centre.zxy*20.));
     vec4 v=modelViewMatrix*vec4(p,1.); vNv=normalMatrix*normal; vV=-v.xyz; gl_Position=projectionMatrix*v;
@@ -92,11 +88,10 @@ const VERTEX = /* glsl */`${COMMON}
 
 /** Red laser light on this point of the sample. */
 const LASER = /* glsl */`${GRID}
-  float underSpot(){ vec2 d=vec2(dot(vP-uSpot,uRight),dot(vP-uSpot,uUp)); return smoothstep(.186,.18,max(abs(d.x),abs(d.y)))*smoothstep(.62,.5,distance(vP,uSpot))*uBeam; }
+  float underSpot(){ vec2 d=vec2(dot(vP-uSpot,uRight),dot(vP-uSpot,uUp)); return smoothstep(.262,.256,max(abs(d.x),abs(d.y)))*smoothstep(.74,.62,distance(vP,uSpot))*uBeam; }
   float laser(){
-    vec2 q=vec2(dot(vP,uRight),dot(vP,uUp)), d=q-vec2(dot(uSpot,uRight),dot(uSpot,uUp));
-    float small=laserSpot(d)*smoothstep(.62,.5,distance(vP,uSpot))*uBeam;
-    return (laserGrid(vec2(q.x,0.),q.y-uSweep)*uPower+small)*smoothstep(0.,.25,dot(vN,uView));
+    vec2 d=vec2(dot(vP-uSpot,uRight),dot(vP-uSpot,uUp));
+    return laserSpot(d)*smoothstep(.74,.62,distance(vP,uSpot))*uBeam*smoothstep(0.,.25,dot(vN,uView));
   }`;
 
 function surface(tint, spike) {
@@ -107,8 +102,7 @@ function surface(tint, spike) {
     fragmentShader: /* glsl */`${COMMON} uniform vec3 uTint; uniform sampler3D uNoise; ${LASER}
       float hash(vec3 p){ p=fract(p*.3183+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
       void main(){
-        float seen=max(vSeen,uSwept*smoothstep(0.,.14,dot(vP,uUp)-uSweep));
-        seen=max(seen,uFill); // places never captured fill in once the pattern is complete
+        float seen=max(vSeen,uFill); // the last specks fade in once the pattern is complete
         // Grain is tied to the sample, so the picture settles out of noise instead of flickering.
         float g=hash(floor(vP*170.));
         if(seen<=g*.98+.01 || (1.-uSpike)*uSplit>g) discard;
@@ -161,8 +155,8 @@ const geneMaterial = new THREE.ShaderMaterial({
       gl_FragColor=vec4(vec3(1.,.95,.88)*f*f*(.45+.9*n)*(.05+uLife*(.11+.08*w)+.16*smoothstep(0.,.3,uSplit))*(1.-smoothstep(.5,.95,uSplit)),1.); }`,
 });
 
-// brief -> scan -> finale -> done -> vaccine
-let lang = 'pl', message = 'start', state = 'loading', coverage = 0, sweep = 0, split = 0, previous = 0, power = 0, beam = 0, kick = 0, ticks = 0, hull = null;
+// brief -> scan -> done -> vaccine
+let lang = 'pl', message = 'start', state = 'loading', coverage = 0, split = 0, zoom = 0, distance = 5.2, previous = 0, beam = 0, kick = 0, ticks = 0, hull = null;
 const spin = new THREE.Vector2(), turn = new THREE.Quaternion(), axis = new THREE.Vector3(), inverse = new THREE.Quaternion();
 const start = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(0.25, -0.45, innerWidth < innerHeight ? 1.2 : 0.3));
 let touch = matchMedia('(pointer: coarse)').matches;
@@ -171,6 +165,7 @@ function paint() {
   const t = TEXT[lang], button = state === 'done' || state === 'vaccine';
   document.documentElement.lang = lang;
   document.body.classList.toggle('brief', state === 'loading' || state === 'brief');
+  document.body.classList.toggle('close', state === 'vaccine');
   for (const id of ['title', 'what', 'why', 'whatLabel', 'whyLabel']) $(id).textContent = t[id];
   $('how').textContent = $('hint').textContent = touch ? t.howTouch : t.howMouse;
   $('mission').textContent = t.mission; $('objective').textContent = `${t.mission}: ${t.title}`;
@@ -178,6 +173,7 @@ function paint() {
   $('message').textContent = t[message];
   $('note').textContent = t.note; $('lang').textContent = t.other; $('sound').textContent = sound.muted ? t.soundOff : t.soundOn;
   $('next').textContent = state === 'vaccine' ? t.retry : t.next;
+  $('scale').style.opacity = state === 'vaccine' ? 0 : ''; // the camera moves, so the bar would be wrong
   $('next').hidden = !button; $('hint').hidden = button; $('meter').hidden = $('coverage').hidden = state === 'vaccine';
   progress();
 }
@@ -188,8 +184,8 @@ function progress() {
 }
 
 function reset(to = 'scan') {
-  coverage = split = ticks = 0; state = to; message = 'start';
-  dose.fill(0); fresh.fill(0); uniforms.uSweep.value = 9; uniforms.uSwept.value = uniforms.uSplit.value = uniforms.uFill.value = 0;
+  coverage = split = zoom = ticks = 0; state = to; message = 'start';
+  dose.fill(0); fresh.fill(0); uniforms.uSplit.value = uniforms.uFill.value = uniforms.uLife.value = 0;
   sample.scale.setScalar(1); sample.quaternion.copy(start()); spin.set(0, 0);
   paint();
 }
@@ -210,12 +206,12 @@ function aim(x, y) {
   return !!found;
 }
 
-/** Resolves the places under the small grid, whose middle touches the sample at `at` (in its own space). */
+/** Resolves the places under the laser grid, whose middle touches the sample at `at` (in its own space). */
 function burn(at, amount) {
   const { uRight: { value: r }, uUp: { value: u }, uView: { value: v } } = uniforms, { positions: p, outwards: n } = places;
   for (let i = 0, k = 0; i < dose.length; i++, k += 3) {
     const x = p[k] - at.x, y = p[k + 1] - at.y, z = p[k + 2] - at.z;
-    if (x * x + y * y + z * z > 0.27) continue;
+    if (x * x + y * y + z * z > 0.41) continue;
     const far = Math.max(Math.abs(x * r.x + y * r.y + z * r.z), Math.abs(x * u.x + y * u.y + z * u.z));
     if (far > BRUSH || n[k] * v.x + n[k + 1] * v.y + n[k + 2] * v.z < 0.05) continue;
     if (dose[i] < 1) fresh[i] = 1;
@@ -223,14 +219,17 @@ function burn(at, amount) {
   }
 }
 
-function finale() {
-  state = message = 'finale'; sweep = ticks = 0; stop(); sound.sweep(SWEEP_TIME); paint();
-}
-
 function finish() {
-  uniforms.uSwept.value = 0; uniforms.uFill.value = coverage = 1; state = message = 'done';
+  coverage = 1; state = message = 'done'; pointer.mode = pointer.mode && 'rest'; // a stroke in progress must not turn into a turn
   sound.snap(); sound.done(); kick = calm ? 0 : 1;
   paint();
+}
+
+/** After the virus has come apart the camera drifts in on a slight arc. `t` runs from 0 to 1. */
+function placeCamera(t) {
+  const k = t * t * t * (t * (6 * t - 15) + 10), arc = Math.sin(k * Math.PI / 2);
+  camera.position.set(0.55 * arc, 0.22 * arc, distance * (1 - (1 - ZOOM) * k));
+  camera.lookAt(0.16 * k, 0.05 * k, 0);
 }
 
 function rotate(x, y) {
@@ -238,6 +237,7 @@ function rotate(x, y) {
   turn.setFromAxisAngle(axis.set(1, 0, 0), y); sample.quaternion.premultiply(turn).normalize();
 }
 
+const fading = []; // everything but the spikes; not drawn once the virus has come apart
 const keys = new Set();
 const ease = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
 const pointer = { mode: null, x: 0, y: 0, fromX: 0, fromY: 0, since: 0, over: false }; // mode: null | 'laser' | 'turn'
@@ -271,11 +271,11 @@ function laser(dt) {
   }
   painted.needsUpdate = true;
   if (state !== 'scan') return;
-  const share = done / dose.length;
+  const share = Math.min(1, done / dose.length / GOAL);
   if (share !== coverage) { coverage = share; progress(); }
   if (coverage * 40 > ticks) { ticks = Math.floor(coverage * 40) + 1; sound.tick(coverage); }
   if (message === 'start' && coverage > 0.22) { message = 'more'; paint(); }
-  if (coverage >= GOAL) finale();
+  if (coverage === 1) finish();
 }
 
 function update(dt) {
@@ -287,22 +287,20 @@ function update(dt) {
     rotate(spin.x * dt, spin.y * dt);
     spin.multiplyScalar(Math.exp(-4 * dt));
   }
-  if (pointer.mode !== 'turn' && (state === 'brief' || state === 'done' || state === 'vaccine')) rotate(0.12 * dt, 0);
+  if (pointer.mode !== 'turn' && (state === 'brief' || state === 'done' || state === 'vaccine')) rotate((state === 'vaccine' ? 0.12 - 0.06 * zoom : 0.12) * dt, 0);
   sample.updateMatrixWorld();
   inverse.copy(sample.quaternion).invert();
   u.uView.value.set(0, 0, 1).applyQuaternion(inverse); u.uUp.value.copy(PROJECTOR.y).applyQuaternion(inverse); u.uRight.value.copy(PROJECTOR.x).applyQuaternion(inverse);
   laser(dt);
-  if (state === 'finale') {
-    sweep = Math.min(1, sweep + dt / SWEEP_TIME); power = 1;
-    u.uSweep.value = TOP * (1 - 2 * sweep); u.uSwept.value = 1;
-    if (sweep * 18 > ticks) { ticks++; sound.tick(1 - sweep); }
-    if (sweep === 1) finish();
-  } else power = ease(power, 0, 22, dt);
   kick = ease(kick, 0, 5, dt);
   u.uLife.value = ease(u.uLife.value, state === 'done' || state === 'vaccine' ? 1 : coverage * 0.6, 1.6, dt);
   if (state === 'vaccine') { split = Math.min(1, split + dt / 5); u.uSplit.value = split * split * (3 - 2 * split); }
+  if (state === 'done' || state === 'vaccine') u.uFill.value = Math.min(1, u.uFill.value + dt / 1.2);
+  zoom = state === 'vaccine' && !calm ? Math.min(1, zoom + (split * 5 >= ZOOM_DELAY ? dt / ZOOM_TIME : 0)) : 0;
+  placeCamera(zoom);
+  for (const mesh of fading) mesh.visible = split < 1;
   sample.scale.setScalar((1 - 0.22 * u.uSplit.value) * (1 + 0.035 * kick));
-  effects.update(dt, power, u.uSweep.value);
+  effects.update(dt);
 }
 
 // Mouse: left button = laser, right = turn. Touch: one finger = laser, two = turn. Once nothing is left to scan, everything turns.
@@ -351,7 +349,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (fingers.size > 1) return;
   } else {
     pointer.over = true;
-    if (e.buttons) hold(e.buttons & 6 ? 'turn' : 'laser', e.clientX, e.clientY);
+    if (e.buttons && pointer.mode !== 'rest') hold(e.buttons & 6 ? 'turn' : 'laser', e.clientX, e.clientY);
   }
   if (pointer.mode === 'turn') drag(e.clientX, e.clientY, e.timeStamp);
   else if (pointer.mode === 'laser') { pointer.x = e.clientX; pointer.y = e.clientY; } else { pointer.x = pointer.fromX = e.clientX; pointer.y = pointer.fromY = e.clientY; }
@@ -377,15 +375,14 @@ $('begin').addEventListener('click', begin);
 $('next').addEventListener('click', next);
 $('lang').addEventListener('click', () => { lang = lang === 'pl' ? 'en' : 'pl'; paint(); });
 $('sound').addEventListener('click', () => { sound.toggle(); paint(); });
-document.querySelector('#meter b').style.left = `${GOAL * 100}%`;
 
 let ratio = Math.min(devicePixelRatio, 1.5);
 function resize() {
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); post.resize(innerWidth, innerHeight, ratio);
   effects.pixel.value = innerHeight * ratio / 900;
   camera.aspect = innerWidth / innerHeight;
-  camera.position.z = 5.2 / Math.min(1, camera.aspect * 1.1);
-  $('scale').style.width = `${100 / NM_PER_UNIT * innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z)}px`;
+  distance = 5.2 / Math.min(1, camera.aspect * 1.1);
+  $('scale').style.width = `${100 / NM_PER_UNIT * innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * distance)}px`;
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.05, innerWidth, innerHeight); // room for the panel
   camera.updateProjectionMatrix();
 }
@@ -412,13 +409,12 @@ try {
   const spike = (name) => gltf.scene.getObjectByName(name).geometry;
   const virus = buildVirus(spike('ha-spike'), spike('na-spike'));
   // Drawing order: dark body, envelope, genes shining through it, spikes, unresolved shadow.
-  const add = (geometry, material, order) => { const m = new THREE.Mesh(geometry, material); m.renderOrder = order; m.frustumCulled = false; sample.add(m); };
-  add(virus.envelope, bodyMaterial, -0.5);
-  add(virus.genes, geneMaterial, 1);
+  const add = (geometry, material, order) => { const m = new THREE.Mesh(geometry, material); m.renderOrder = order; m.frustumCulled = false; sample.add(m); return m; };
+  fading.push(add(virus.envelope, bodyMaterial, -0.5), add(virus.genes, geneMaterial, 1));
   for (const [part, tint] of [['envelope', ENVELOPE_TINT], ['ha', HA_TINT], ['na', NA_TINT]]) {
     const isSpike = part !== 'envelope';
-    add(virus[part], surface(tint, isSpike), isSpike ? 2 : 0);
-    add(virus[part], shadow(isSpike), 3);
+    const solid = add(virus[part], surface(tint, isSpike), isSpike ? 2 : 0);
+    fading.push(add(virus[part], shadow(isSpike), 3)); if (!isSpike) fading.push(solid);
   }
   hull = new THREE.Mesh(virus.hull, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); hull.visible = false; sample.add(hull);
   reset('brief');
@@ -428,4 +424,4 @@ try {
 }
 requestAnimationFrame(frame);
 
-if (import.meta.env.DEV) window.__scan = { debug, sample, uniforms, dose, begin, next, rotate, update, render, renderer, post, scene, camera, pointer, get state() { return { state, coverage, step, ratio }; } };
+if (import.meta.env.DEV) window.__scan = { debug, sample, uniforms, dose, begin, next, rotate, update, render, renderer, post, scene, camera, pointer, get state() { return { state, coverage, zoom, step, ratio }; } };
