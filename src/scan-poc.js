@@ -11,7 +11,8 @@ import spikesUrl from '../assets/models/influenza-spikes.glb?url';
 
 const GOAL = 0.95; // share of the surface to paint; shown to the player as 100%, because the last specks are hard to find
 const BRUSH = 0.255, DOSE = 8; // half the side of the laser grid; how much of a place is resolved per second under it
-const ZOOM_DELAY = 2.5, ZOOM_TIME = 16, ZOOM = 0.46; // slow camera move towards the fragments: seconds, and the distance left at its end
+const SPLIT_TIME = 5, ZOOM_TIME = 16, ZOOM = 0.46; // slow camera move towards the fragments: seconds, and the distance left at its end
+const FILM_Z = -1.35; // the film behind the sample
 const MAP_W = 128, MAP_H = 96; // what has been painted, laid out by `spot` (virus.js)
 const HA_TINT = '#b7a19d', NA_TINT = '#9299a8', ENVELOPE_TINT = '#8f8a82'; // washed out, like a faintly coloured micrograph
 const NM_PER_UNIT = 129; // so that the rod is about 134 nm thick with its spikes
@@ -26,7 +27,7 @@ const TEXT = {
     more: 'Obróć próbkę i zeskanuj pozostałe strony.',
     done: 'Wzorzec gotowy. Skaner rozpozna grypę po tych kolcach.',
     vaccine: 'Szczepionka zawiera głównie takie fragmenty, nie działającego wirusa.',
-    retry: 'Od nowa', next: 'Pokaż, co jest w szczepionce', loading: 'Wczytywanie…', error: 'Nie udało się wczytać modelu.',
+    retry: 'Od nowa', loading: 'Wczytywanie…', error: 'Nie udało się wczytać modelu.',
     coverage: (p) => `Wzorzec: ${p}%`, note: 'To model. Prawdziwe wirusy grypy różnią się kształtem, niektóre są długie jak nitki.', other: 'EN', soundOn: 'Dźwięk: tak', soundOff: 'Dźwięk: nie',
   },
   en: {
@@ -38,7 +39,7 @@ const TEXT = {
     more: 'Turn the sample and scan the other sides.',
     done: 'Pattern ready. The scanner will know flu by these spikes.',
     vaccine: 'The vaccine holds mostly fragments like these, not a working virus.',
-    retry: 'Start again', next: 'Show what the vaccine holds', loading: 'Loading…', error: 'The model could not be loaded.',
+    retry: 'Start again', loading: 'Loading…', error: 'The model could not be loaded.',
     coverage: (p) => `Pattern: ${p}%`, note: 'This is a model. Real flu viruses vary in shape; some are long threads.', other: 'PL', soundOn: 'Sound: on', soundOff: 'Sound: off',
   },
 };
@@ -155,14 +156,14 @@ const geneMaterial = new THREE.ShaderMaterial({
       gl_FragColor=vec4(vec3(1.,.95,.88)*f*f*(.45+.9*n)*(.05+uLife*(.11+.08*w)+.16*smoothstep(0.,.3,uSplit))*(1.-smoothstep(.5,.95,uSplit)),1.); }`,
 });
 
-// brief -> scan -> done -> vaccine
-let lang = 'pl', message = 'start', state = 'loading', coverage = 0, split = 0, zoom = 0, distance = 5.2, previous = 0, beam = 0, kick = 0, ticks = 0, hull = null;
+// brief -> scan -> vaccine (the virus comes apart; its message and button follow when it has)
+let lang = 'pl', message = 'start', state = 'loading', coverage = 0, split = 0, zoom = 0, distance = 5.2, previous = 0, beam = 0, kick = 0, ticks = 0, onVirus = false, hull = null;
 const spin = new THREE.Vector2(), turn = new THREE.Quaternion(), axis = new THREE.Vector3(), inverse = new THREE.Quaternion();
 const start = () => new THREE.Quaternion().setFromEuler(new THREE.Euler(0.25, -0.45, innerWidth < innerHeight ? 1.2 : 0.3));
 let touch = matchMedia('(pointer: coarse)').matches;
 
 function paint() {
-  const t = TEXT[lang], button = state === 'done' || state === 'vaccine';
+  const t = TEXT[lang], apart = message === 'vaccine';
   document.documentElement.lang = lang;
   document.body.classList.toggle('brief', state === 'loading' || state === 'brief');
   document.body.classList.toggle('close', state === 'vaccine');
@@ -172,14 +173,14 @@ function paint() {
   $('begin').textContent = state === 'loading' ? t.loading : t.begin; $('begin').disabled = state === 'loading';
   $('message').textContent = t[message];
   $('note').textContent = t.note; $('lang').textContent = t.other; $('sound').textContent = sound.muted ? t.soundOff : t.soundOn;
-  $('next').textContent = state === 'vaccine' ? t.retry : t.next;
+  $('next').textContent = t.retry;
   $('scale').style.opacity = state === 'vaccine' ? 0 : ''; // the camera moves, so the bar would be wrong
-  $('next').hidden = !button; $('hint').hidden = button; $('meter').hidden = $('coverage').hidden = state === 'vaccine';
+  $('next').hidden = !apart; $('hint').hidden = apart; $('hint').style.visibility = state === 'vaccine' ? 'hidden' : ''; $('meter').hidden = $('coverage').hidden = apart;
   progress();
 }
 
 function progress() {
-  $('coverage').textContent = TEXT[lang].coverage(Math.round(coverage * 100));
+  $('coverage').textContent = TEXT[lang].coverage(Math.floor(coverage * 100));
   document.querySelector('#meter i').style.transform = `scaleX(${coverage})`;
 }
 
@@ -193,7 +194,7 @@ function reset(to = 'scan') {
 function begin() { if (state !== 'brief') return; sound.start(); state = 'scan'; paint(); document.activeElement?.blur(); }
 
 function next() {
-  if (state === 'done') { state = message = 'vaccine'; paint(); } else if (state === 'vaccine') { reset(); document.activeElement?.blur(); }
+  if (message === 'vaccine') { reset(); document.activeElement?.blur(); }
 }
 
 const caster = new THREE.Raycaster(), screen = new THREE.Vector2(), hit = new THREE.Vector3(), place = new THREE.Vector3();
@@ -220,16 +221,17 @@ function burn(at, amount) {
 }
 
 function finish() {
-  coverage = 1; state = message = 'done'; pointer.mode = pointer.mode && 'rest'; // a stroke in progress must not turn into a turn
+  coverage = 1; state = 'vaccine'; message = 'done'; pointer.mode = pointer.mode && 'rest'; // a stroke in progress must not turn into a turn
   sound.snap(); sound.done(); kick = calm ? 0 : 1;
   paint();
 }
 
-/** After the virus has come apart the camera drifts in on a slight arc. `t` runs from 0 to 1. */
+/** While the virus comes apart the camera drifts in on a slight arc. `t` runs from 0 to 1. */
 function placeCamera(t) {
-  const k = t * t * t * (t * (6 * t - 15) + 10), arc = Math.sin(k * Math.PI / 2);
+  const k = t * t * (3 - 2 * t), arc = Math.sin(k * Math.PI / 2);
   camera.position.set(0.55 * arc, 0.22 * arc, distance * (1 - (1 - ZOOM) * k));
   camera.lookAt(0.16 * k, 0.05 * k, 0);
+  effects.film.position.z = FILM_Z + camera.position.z - distance; // the film keeps its distance, so its grain does not grow
 }
 
 function rotate(x, y) {
@@ -258,10 +260,12 @@ function laser(dt) {
     }
     pointer.fromX = pointer.x; pointer.fromY = pointer.y;
     effects.spot.value.set(hit.dot(PROJECTOR.x), hit.dot(PROJECTOR.y));
+    onVirus = touching;
     if (touching) sample.worldToLocal(u.uSpot.value.copy(hit)); else u.uSpot.value.set(9, 9, 9);
   }
   beam = ease(beam, target, target ? 30 : 14, dt);
-  u.uBeam.value = effects.beam.value = beam * (lit && !calm ? 0.93 + 0.07 * Math.sin(effects.time.value * 45) : 1);
+  u.uBeam.value = beam * (lit && !calm ? 0.93 + 0.07 * Math.sin(effects.time.value * 45) : 1);
+  effects.beam.value = onVirus ? 0 : u.uBeam.value; // on the film only beside the virus: no second grid behind it
   sound.laser(lit, touching, coverage);
 
   const cool = Math.exp(-3 * dt); let done = 0;
@@ -287,16 +291,17 @@ function update(dt) {
     rotate(spin.x * dt, spin.y * dt);
     spin.multiplyScalar(Math.exp(-4 * dt));
   }
-  if (pointer.mode !== 'turn' && (state === 'brief' || state === 'done' || state === 'vaccine')) rotate((state === 'vaccine' ? 0.12 - 0.06 * zoom : 0.12) * dt, 0);
+  if (pointer.mode !== 'turn' && (state === 'brief' || state === 'vaccine')) rotate((state === 'vaccine' ? 0.12 - 0.06 * zoom : 0.12) * dt, 0);
   sample.updateMatrixWorld();
   inverse.copy(sample.quaternion).invert();
   u.uView.value.set(0, 0, 1).applyQuaternion(inverse); u.uUp.value.copy(PROJECTOR.y).applyQuaternion(inverse); u.uRight.value.copy(PROJECTOR.x).applyQuaternion(inverse);
   laser(dt);
   kick = ease(kick, 0, 5, dt);
-  u.uLife.value = ease(u.uLife.value, state === 'done' || state === 'vaccine' ? 1 : coverage * 0.6, 1.6, dt);
-  if (state === 'vaccine') { split = Math.min(1, split + dt / 5); u.uSplit.value = split * split * (3 - 2 * split); }
-  if (state === 'done' || state === 'vaccine') u.uFill.value = Math.min(1, u.uFill.value + dt / 1.2);
-  zoom = state === 'vaccine' && !calm ? Math.min(1, zoom + (split * 5 >= ZOOM_DELAY ? dt / ZOOM_TIME : 0)) : 0;
+  u.uLife.value = ease(u.uLife.value, state === 'vaccine' ? 1 : coverage * 0.6, 1.6, dt);
+  if (state === 'vaccine') { split = Math.min(1, split + dt / SPLIT_TIME); u.uSplit.value = split * split * (3 - 2 * split); }
+  if (state === 'vaccine') u.uFill.value = Math.min(1, u.uFill.value + dt / 0.6);
+  if (split === 1 && message === 'done') { message = 'vaccine'; paint(); }
+  zoom = state === 'vaccine' && !calm ? Math.min(1, zoom + dt / ZOOM_TIME) : 0;
   placeCamera(zoom);
   for (const mesh of fading) mesh.visible = split < 1;
   sample.scale.setScalar((1 - 0.22 * u.uSplit.value) * (1 + 0.035 * kick));

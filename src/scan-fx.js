@@ -47,7 +47,7 @@ export class ScanEffects {
           gl_FragColor=vec4(c,1.);
         }`,
     }));
-    this.film.position.z = -1.35; this.film.renderOrder = -1;
+    this.film.renderOrder = -1;
     const motes = new THREE.BufferGeometry(), n = 160;
     motes.setAttribute('position', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => (Math.random() - 0.5) * [7, 5, 5][i % 3]), 3));
     this.motes = new THREE.Points(motes, new THREE.ShaderMaterial({
