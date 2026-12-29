@@ -21,7 +21,7 @@ After every piece of work, the agent adds an entry before giving its final answe
 - First commit with the whole project, including `versions/0.1`. Earlier history does not exist.
 - Every push to `main` that touches the game publishes a test build on GitHub Pages.
 - Added `.gitattributes`, so `uruchom.bat` keeps the line endings Windows needs.
-- Fixed the font in published builds: the build tool merged `font-stretch: 87%` into the `font` shorthand, where a percentage is not allowed, so browsers dropped the font. It now uses `semi-condensed`.
+- Fixed the font in published builds: the build tool merged `font-stretch: 87%` into the `font` shorthand, where a percentage is not allowed, so browsers dropped the font. The two now sit in separate rules.
 - Copied the project into a new folder, `hidden-guard`, because the old one was in use by open programs. Work continues in the new one.
 
 **Open**
