@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cytoplasm: flight over a living cell</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body class="intro">
+<canvas id="view"></canvas>
+
+<div id="hud" aria-hidden="true">
+  <div id="cursor"></div>
+  <div id="reticle"></div>
+  <div id="marker"><i></i><span></span></div>
+  <div id="scan"><div><b></b><span></span><em><i></i></em></div></div>
+  <section id="status">
+    <h2>CB1 fighter</h2>
+    <div class="big"><b id="speed">0</b><small>nm/s</small></div>
+    <div class="bar"><i id="throttle"></i></div>
+    <dl><dt>Throttle</dt><dd id="thr-txt"></dd><dt>Nearest surface</dt><dd id="alt"></dd></dl>
+  </section>
+  <section id="sector">
+    <h2>Identified <span id="count"></span></h2>
+    <ul id="log"></ul>
+  </section>
+  <div id="warn"></div>
+  <article id="report"><h2></h2><p class="now"></p><p class="fact"></p><p class="about"></p></article>
+  <div id="comms"><b></b><p></p></div>
+  <div id="labels"></div>
+  <div id="sensors-title">Sensors<small>Click a contact to set course. Press M to return to flight.</small></div>
+</div>
+
+<main id="intro">
+  <h1>Cytoplasm</h1>
+  <p class="lead">Fly over a living animal cell and read what it is doing</p>
+  <button id="start" disabled>Loading models… 0%</button>
+  <dl class="keys">
+    <dt>Mouse / arrows</dt><dd>steer</dd>
+    <dt>Hold V / left button</dt><dd>scan and read</dd>
+    <dt>W S</dt><dd>throttle</dd>
+    <dt>A D</dt><dd>turn</dd>
+    <dt>Q E</dt><dd>roll</dd>
+    <dt>Shift</dt><dd>boost</dd>
+    <dt>Space</dt><dd>brake</dd>
+    <dt>M</dt><dd>sensors map</dd>
+    <dt>I</dt><dd>invert vertical axis</dd>
+    <dt>R</dt><dd>return to start</dd>
+    <dt>N</dt><dd>sound</dd>
+    <dt>H</dt><dd>hide interface</dd>
+    <dt>Esc / P</dt><dd>pause</dd>
+  </dl>
+  <footer>
+    <a href="https://skfb.ly/oI8UU" target="_blank" rel="noopener">"SPACESHIP - CB1"</a> by Kerem Kavalci,
+    <a href="https://skfb.ly/6xSF8" target="_blank" rel="noopener">"Animal cell - Downloadable"</a> by Lauri Purhonen.
+    Both models: <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, colours and materials changed.
+    Version 0.2.
+  </footer>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
