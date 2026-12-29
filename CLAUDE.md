@@ -12,7 +12,7 @@ The game will be in Polish and English: every new text the player sees needs bot
 
 Each subject has one home. Update it in the same change that makes it out of date, without being asked, and link to it instead of repeating it.
 
-- `docs/LOG.md`: **after every piece of work on this repository, add an entry before your final answer.** The rules are at the top of the file.
+- `private/LOG.md`: **after every piece of work on this repository, add an entry before your final answer.** The rules are at the top of the file. The `private/` folder exists only on the user's computer and is ignored by git: never commit it, and do not link to it from published files. If the log is missing (a fresh clone), say so instead of starting a new one.
 - `docs/PRD.md`: what the game should be. Only the user settles things there: do not build "Proposed" items or fill in "To decide" without asking. Change its "Last updated" date with every edit.
 - `docs/ARCHITECTURE.md`: how the code works now. Update it when structure, conventions or performance choices change.
 - `assets/README.md`: every model and texture, where it came from and what uses it. Update it with every asset change, and `CREDITS.md` when an author or licence is involved.

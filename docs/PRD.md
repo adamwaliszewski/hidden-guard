@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-29
 
-What the game should be. The content was set by the user, except for the sourced facts about the vaccine and the parts marked **Proposed** (an idea waiting for the user's decision) or **To decide** (not settled yet). How each point came about is in [LOG.md](LOG.md).
+What the game should be. The content was set by the user, except for the sourced facts about the vaccine and the parts marked **Proposed** (an idea waiting for the user's decision) or **To decide** (not settled yet).
 
 ## Summary
 

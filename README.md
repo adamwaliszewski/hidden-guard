@@ -26,7 +26,6 @@ Then open http://localhost:5173. The controls are listed on the title screen.
 | Place | What is there |
 |---|---|
 | [docs/PRD.md](docs/PRD.md) | What the game should be |
-| [docs/LOG.md](docs/LOG.md) | What was done and decided, newest first |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the proof of concept works |
 | `src/` | Code of the proof of concept |
 | [assets/](assets/README.md) | Models, textures and the pictures they were made from |
